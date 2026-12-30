@@ -10,48 +10,96 @@ const store = {
   set(k, v) { try { localStorage.setItem('f501.' + k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } }
 };
 
-const settings = Object.assign({ legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', names: ['', ''] }, store.get('settings', {}));
-let profiles = store.get('profiles', []);   // [nom]
-let history = store.get('history', []);     // matchs terminés
+const settings = Object.assign({ legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', players: [] }, store.get('settings', {}));
+// data : { people: profils, history: matchs terminés }, partagé entre appareils
+let data = store.get('data', null);
+if (!data) {   // reprise des données de la première version
+  const people = {};
+  for (const name of store.get('profiles', [])) people[Sync.key(name)] = { name, added: 1, removed: 0 };
+  data = Sync.merge({ people, history: store.get('history', []) }, Sync.empty());
+}
+let cloud = store.get('cloud', null);       // { repo, token }
+const saveData = () => store.set('data', data);
+const profiles = () => Sync.names(data);
+function addProfile(name) {
+  const k = Sync.key(name), old = data.people[k];
+  if (old && old.added > old.removed) return old.name;
+  data.people[k] = { name, added: Date.now(), removed: old?.removed || 0 };
+  saveData();
+  syncNow();
+  return name;
+}
 let match = store.get('match', null);       // { id, config, visits, darts }
 
 function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
 }
 
-function ask(text, yes = 'OK', no = 'Annuler') {
-  const d = $('dialog');
+function ask(text, yes = 'OK', no = 'Annuler', withInput = false) {
+  const d = $('dialog'), input = $('dialogInput');
   $('dialogText').textContent = text;
   $('dialogYes').textContent = yes;
   $('dialogNo').textContent = no || '';
   $('dialogNo').hidden = !no;
+  input.hidden = !withInput;
+  input.value = '';
   d.returnValue = '';
   d.showModal();
-  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), { once: true }));
+  if (withInput) input.focus();
+  return new Promise(res => d.addEventListener('close', () => {
+    const ok = d.returnValue === 'yes';
+    res(withInput ? (ok ? input.value.trim() : '') : ok);
+  }, { once: true }));
 }
 
 // ---------- Accueil ----------
+const selected = name => settings.players.findIndex(p => Sync.key(p.name) === Sync.key(name));
+
+function pick(name, guest) {
+  if (settings.players.length >= 4) return ask('4 joueurs au maximum.', 'OK', null);
+  if (selected(name) >= 0) return ask('Ce joueur est déjà dans la partie.', 'OK', null);
+  settings.players.push({ name, guest });
+  save();
+  renderHome();
+}
+
 function renderHome() {
   show('home');
   $('resume').hidden = !match;
-  $('profiles').replaceChildren(...profiles.map(p => el('option', { value: p })));
-  $('players').replaceChildren(...settings.names.map((name, i) => {
-    const input = el('input', { type: 'text', value: name, placeholder: `Joueur ${i + 1}`, maxLength: 20, autocomplete: 'off' });
-    input.setAttribute('list', 'profiles');
-    input.oninput = () => { settings.names[i] = input.value; save(); };
-    const row = el('div', { className: 'playerRow' }, input);
-    if (settings.names.length > 2) {
-      row.append(el('button', { textContent: '✕', onclick: () => { settings.names.splice(i, 1); save(); renderHome(); } }));
-    }
-    return row;
-  }));
-  $('addPlayer').hidden = settings.names.length >= 4;
+  const known = profiles();
+  settings.players = settings.players.filter(p => p.guest || known.includes(p.name));
+  $('chips').replaceChildren(
+    ...known.map(name => el('button', {
+      textContent: name, className: selected(name) >= 0 ? 'on' : '',
+      onclick: () => {
+        const i = selected(name);
+        if (i < 0) return pick(name, false);
+        settings.players.splice(i, 1); save(); renderHome();
+      }
+    })),
+    el('button', { id: 'addGuest', className: 'ghost', textContent: '+ Invité', onclick: async () => {
+      const name = await ask('Prénom de l’invité', 'Ajouter', 'Annuler', true);
+      if (name) pick(name, !known.some(k => Sync.key(k) === Sync.key(name)));
+    } }),
+    el('button', { id: 'addProfile', className: 'ghost', textContent: '+ Profil', onclick: async () => {
+      const name = await ask('Nouveau profil (ses stats sont gardées)', 'Créer', 'Annuler', true);
+      if (!name) return;
+      const final = addProfile(name);
+      if (selected(final) < 0 && settings.players.length < 4) return pick(final, false);
+      renderHome();
+    } }));
+  $('players').replaceChildren(...settings.players.map((p, i) => el('div', { className: 'playerRow' },
+    el('span', {}, `${i + 1}. ${p.name}`, el('small', { textContent: p.guest ? 'invité' : '' })),
+    el('button', { textContent: '✕', onclick: () => { settings.players.splice(i, 1); save(); renderHome(); } }))));
+  $('playersHelp').hidden = settings.players.length >= 2;
+  $('swap').hidden = settings.players.length < 2;
+  $('start').disabled = settings.players.length < 2;
   segment('legs', [1, 2, 3, 4, 5, 6, 7], 'legs');
   segment('sets', [1, 2, 3, 4, 5], 'sets');
   $('optCheckout').checked = settings.checkout;
   $('optTwoClear').checked = settings.twoClear;
   $('optVoice').value = settings.voice;
-  $('twoClearRow').hidden = !(settings.names.length === 2 && settings.sets > 1);
+  $('twoClearRow').hidden = !(settings.players.length === 2 && settings.sets > 1);
 }
 function segment(id, values, key) {
   $(id).replaceChildren(...values.map(v => el('button', {
@@ -61,27 +109,21 @@ function segment(id, values, key) {
 }
 const save = () => store.set('settings', settings);
 
-$('addPlayer').onclick = () => { settings.names.push(''); save(); renderHome(); };
+$('swap').onclick = () => { settings.players.push(settings.players.shift()); save(); renderHome(); };
 $('optCheckout').onchange = e => { settings.checkout = e.target.checked; save(); };
 $('optTwoClear').onchange = e => { settings.twoClear = e.target.checked; save(); };
 $('optVoice').onchange = e => { settings.voice = e.target.value; save(); };
 $('testVoice').onclick = () => Voice.say(settings.voice, [Voice.T[settings.voice]?.score(180)].filter(Boolean));
 
 $('start').onclick = async () => {
-  const names = settings.names.map((n, i) => n.trim() || `Joueur ${i + 1}`);
-  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) return ask('Deux joueurs ont le même nom.', 'OK', null);
+  if (settings.players.length < 2) return;
   if (match && !await ask('Abandonner le match en cours ?', 'Abandonner')) return;
-  // Un nom saisi devient un profil ; les noms par défaut ne sont pas enregistrés.
-  const players = names.map((n, i) => {
-    if (!settings.names[i].trim()) return n;
-    const known = profiles.find(p => p.toLowerCase() === n.toLowerCase());
-    if (!known) profiles.push(n);
-    return known || n;
-  });
-  store.set('profiles', profiles);
   match = {
     id: Date.now(), visits: [], darts: [],
-    config: { players, legsToWin: settings.legs, setsToWin: settings.sets, twoClear: settings.twoClear }
+    config: {
+      players: settings.players.map(p => p.name), guests: settings.players.map(p => p.guest),
+      legsToWin: settings.legs, setsToWin: settings.sets, twoClear: settings.twoClear
+    }
   };
   persist();
   openGame();
@@ -249,15 +291,21 @@ $('validate').onclick = async () => {
 };
 
 function finishMatch(s) {
-  history.push({
-    id: match.id, date: new Date().toISOString(),
-    legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin,
-    players: match.config.players.map((name, i) => ({ name, won: s.winner === i, ...s.stats[i] }))
-  });
-  store.set('history', history);
+  // Les invités ne sont pas enregistrés.
+  const guests = match.config.guests || [];
+  const players = match.config.players
+    .map((name, i) => ({ name, won: s.winner === i, ...s.stats[i] }))
+    .filter((_, i) => !guests[i]);
+  const id = match.id;
+  if (players.length && !data.history.some(m => m.id === id)) {
+    data.history.push({ id, date: new Date().toISOString(), legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
+    saveData();
+  }
   match = null;
   persist();
-  renderStats(history.at(-1).players[s.winner].name, 'last');
+  syncNow();
+  if (!players.length) return renderHome();
+  renderStats((players.find(p => p.won) || players[0]).name, 'last');
 }
 
 $('quit').onclick = () => { Voice.stop(); wakeLock?.release(); renderHome(); };
@@ -273,12 +321,12 @@ const monthKey = iso => { const d = new Date(iso); return `${d.getFullYear()}-${
 
 function renderStats(player = $('statPlayer').value, period = $('statPeriod').value || 'all') {
   show('statsScreen');
-  const names = [...new Set([...profiles, ...history.flatMap(m => m.players.map(p => p.name))])];
+  const names = profiles();
   if (!names.includes(player)) player = names[0];
   $('statPlayer').replaceChildren(...names.map(n => el('option', { value: n, textContent: n })));
   $('statPlayer').value = player || '';
 
-  const mine = history.filter(m => m.players.some(p => p.name === player));
+  const mine = data.history.filter(m => m.players.some(p => p.name === player));
   const months = [...new Set(mine.map(m => monthKey(m.date)))].sort().reverse();
   const years = [...new Set(months.map(m => m.slice(0, 4)))];
   const options = [['all', 'Tout'], ['last', 'Dernier match'],
@@ -307,6 +355,11 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
     ['140 à 179', sum('c140')],
     ['100 à 139', sum('c100')]
   ];
+  // Face-à-face avec les autres profils
+  for (const other of names.filter(n => n !== player)) {
+    const duels = chosen.map(m => [m.players.find(p => p.name === player), m.players.find(p => p.name === other)]).filter(d => d[1]);
+    if (duels.length) cards.push([`Face à ${other}`, `${duels.filter(d => d[0].won).length} – ${duels.filter(d => d[1].won).length}`]);
+  }
   $('statBody').replaceChildren(el('div', { className: 'grid' },
     ...cards.map(([label, v]) => el('div', { className: 'stat' }, el('b', { textContent: v }), el('span', { textContent: label })))));
 }
@@ -317,7 +370,7 @@ $('statPlayer').onchange = () => renderStats();
 $('statPeriod').onchange = () => renderStats();
 
 $('export').onclick = async () => {
-  const file = new File([JSON.stringify({ profiles, history })], 'flechettes-501.json', { type: 'application/json' });
+  const file = new File([JSON.stringify(data)], 'flechettes-501.json', { type: 'application/json' });
   if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] }).catch(() => {});
   const a = el('a', { href: URL.createObjectURL(file), download: file.name });
   a.click();
@@ -329,13 +382,11 @@ $('importFile').onchange = async e => {
   e.target.value = '';
   if (!file) return;
   try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.profiles) || !Array.isArray(data.history)) throw new Error('format');
-    profiles = [...new Set([...profiles, ...data.profiles])];
-    const known = new Set(history.map(m => m.id));
-    history = [...history, ...data.history.filter(m => !known.has(m.id))].sort((a, b) => a.id - b.id);
-    store.set('profiles', profiles);
-    store.set('history', history);
+    const incoming = JSON.parse(await file.text());
+    if (!incoming.people || !Array.isArray(incoming.history)) throw new Error('format');
+    data = Sync.merge(data, incoming);
+    saveData();
+    syncNow();
     renderStats();
     ask('Données importées.', 'OK', null);
   } catch { ask('Ce fichier n’est pas une sauvegarde valide.', 'OK', null); }
@@ -343,14 +394,73 @@ $('importFile').onchange = async e => {
 $('deleteProfile').onclick = async () => {
   const name = $('statPlayer').value;
   if (!name || !await ask(`Supprimer le profil « ${name} » et ses statistiques ?`, 'Supprimer')) return;
-  profiles = profiles.filter(p => p !== name);
-  for (const m of history) m.players = m.players.filter(p => p.name !== name);
-  history = history.filter(m => m.players.length);
-  store.set('profiles', profiles);
-  store.set('history', history);
+  data.people[Sync.key(name)].removed = Date.now();
+  data = Sync.merge(data, Sync.empty());
+  saveData();
+  syncNow();
   renderStats('', 'all');
 };
 
+// ---------- Synchronisation ----------
+let syncing = null, syncAgain = false, syncError = '';
+
+function renderSync() {
+  $('syncForm').hidden = !!cloud;
+  $('syncActions').hidden = !cloud;
+  const last = store.get('lastSync', null);
+  $('syncStatus').textContent = !cloud ? 'Non connecté : les données restent sur cet appareil.' :
+    syncing ? 'Synchronisation…' :
+    syncError ? `⚠️ ${syncError}` :
+    `Connecté à ${cloud.repo}.${last ? ` Dernière synchro : ${new Date(last).toLocaleString('fr-FR')}.` : ''}`;
+}
+
+function syncNow() {
+  if (!cloud) return;
+  if (syncing) { syncAgain = true; return; }
+  const used = cloud;
+  syncing = Sync.sync(used, data).then(merged => {
+    if (cloud !== used) return;
+    data = Sync.merge(data, merged);   // garde ce qui a changé pendant la synchro
+    saveData();
+    syncError = '';
+    store.set('lastSync', Date.now());
+  }).catch(e => {
+    syncError = e instanceof TypeError ? 'Hors ligne : envoi à la prochaine connexion.' : e.message;
+  }).finally(() => {
+    syncing = null;
+    if (syncAgain) { syncAgain = false; syncNow(); }
+    renderSync();
+    if (!$('home').hidden && !$('dialog').open) renderHome();
+    if (!$('statsScreen').hidden) renderStats();
+  });
+  renderSync();
+}
+
+$('syncConnect').onclick = async () => {
+  const cfg = { repo: $('syncRepo').value.trim().replace(/^https:\/\/github\.com\/|\.git$|\/$/g, ''), token: $('syncToken').value.trim() };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo) || !cfg.token) return ask('Indique le dépôt (compte/nom) et la clé.', 'OK', null);
+  try { await Sync.check(cfg); } catch (e) { return ask(e instanceof TypeError ? 'Pas de connexion internet.' : e.message, 'OK', null); }
+  cloud = cfg;
+  store.set('cloud', cloud);
+  $('syncToken').value = '';
+  syncNow();
+};
+$('syncNow').onclick = syncNow;
+$('syncOff').onclick = async () => {
+  if (!await ask('Déconnecter cet appareil ? La clé sera effacée, les stats restent ici.', 'Déconnecter')) return;
+  cloud = null;
+  syncError = '';
+  store.set('cloud', null);
+  renderSync();
+};
+window.addEventListener('online', syncNow);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) syncNow(); });
+
 buildBoard();
+saveData();
+const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
+if (owner) $('syncRepo').value = `${owner}/darts-501-data`;
+renderSync();
 renderHome();
+syncNow();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');

@@ -6,11 +6,17 @@ Compteur de points pour le 501 (règles PDC), pour iPhone et iPad.
 - 2 à 4 joueurs, manches et sets gagnants, finish sur un double
 - Saisie en touchant la cible, correction, validation de la volée
 - Propositions de finish (option), annonces vocales en anglais ou en français
-- Profils et statistiques (dernier match, mois, année)
+- Profils permanents et invités (non enregistrés), statistiques et face-à-face
+- Synchronisation entre appareils par un dépôt GitHub privé
 - Fonctionne hors ligne une fois installée
 
 ## Mise en ligne
 Sur GitHub : **Settings → Pages → Deploy from a branch → `main` / `(root)`**.
+
+## Synchronisation
+1. Créer un dépôt **privé**, par exemple `darts-501-data`.
+2. Créer une [clé d'accès *fine-grained*](https://github.com/settings/personal-access-tokens/new) limitée à ce dépôt, avec **Contents : Read and write**.
+3. Sur chaque appareil, dans l'application installée : **Statistiques et profils → Synchronisation**, coller la clé.
 
 ## Installation sur iPhone / iPad
 Ouvrir l'adresse de la page dans **Safari**, puis **Partager → Sur l'écran d'accueil**.

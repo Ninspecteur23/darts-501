@@ -21,9 +21,10 @@
 
   <div class="card">
     <h2>Joueurs <small>le premier commence</small></h2>
+    <div id="chips" class="chips"></div>
     <div id="players"></div>
-    <button id="addPlayer" class="ghost">+ Ajouter un joueur</button>
-    <datalist id="profiles"></datalist>
+    <p id="playersHelp" class="note">Touche un profil ou ajoute un invité.</p>
+    <button id="swap" class="ghost">⇅ Changer qui commence</button>
   </div>
 
   <div class="card">
@@ -78,8 +79,21 @@
   </div>
   <div id="statBody"></div>
   <div class="card">
+    <h2>Synchronisation iPhone / iPad</h2>
+    <p class="note" id="syncStatus"></p>
+    <div id="syncForm">
+      <input type="text" id="syncRepo" placeholder="compte/darts-501-data" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input type="password" id="syncToken" placeholder="Clé d’accès GitHub" autocomplete="off">
+      <button id="syncConnect" class="ghost">Connecter</button>
+    </div>
+    <div id="syncActions">
+      <button id="syncNow" class="ghost">Synchroniser maintenant</button>
+      <button id="syncOff" class="ghost danger">Déconnecter cet appareil</button>
+    </div>
+  </div>
+  <div class="card">
     <h2>Sauvegarde</h2>
-    <p class="note">Les profils et les stats sont enregistrés sur cet appareil uniquement.</p>
+    <p class="note">Copie manuelle des profils et des stats dans un fichier.</p>
     <button id="export" class="ghost">Exporter</button>
     <button id="import" class="ghost">Importer</button>
     <input type="file" id="importFile" accept=".json,application/json" hidden>
@@ -87,10 +101,11 @@
   </div>
 </section>
 
-<dialog id="dialog"><p id="dialogText"></p><form method="dialog"><button value="no" id="dialogNo">Annuler</button><button value="yes" class="primary" id="dialogYes">OK</button></form></dialog>
+<dialog id="dialog"><p id="dialogText"></p><form method="dialog"><input type="text" id="dialogInput" maxlength="20" autocomplete="off" hidden><button value="yes" class="primary" id="dialogYes">OK</button><button value="no" id="dialogNo">Annuler</button></form></dialog>
 
 <script src="rules.js"></script>
 <script src="voice.js"></script>
+<script src="sync.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

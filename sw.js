@@ -1,11 +1,12 @@
 // Réseau d'abord (mises à jour immédiates), cache si hors ligne.
-const CACHE = 'f501-v1';
-const FILES = ['./', 'index.html', 'style.css', 'rules.js', 'voice.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'f501-v2';
+const FILES = ['./', 'index.html', 'style.css', 'rules.js', 'voice.js', 'sync.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
+  // Les appels à l'API GitHub (autre origine) ne passent jamais par le cache.
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request).then(res => {
     if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
     return res;
