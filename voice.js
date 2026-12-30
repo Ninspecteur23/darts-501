@@ -25,20 +25,28 @@
     }
   };
 
-  function say(lang, phrases) {
-    if (!synth || !T[lang]) return;
-    synth.cancel();
-    const { locale } = T[lang];
-    const voices = synth.getVoices().filter(v => v.lang.replace('_', '-').startsWith(lang));
-    const voice = voices.find(v => v.lang.replace('_', '-') === locale && /daniel|arthur|thomas/i.test(v.name)) ||
-      voices.find(v => v.lang.replace('_', '-') === locale) || voices[0];
-    for (const text of phrases) {
+  let pending = [];   // garde les annonces en mémoire : sinon Safari peut les abandonner
+
+  // Aucune voix imposée : l'appareil prend sa voix par défaut pour la langue.
+  // onStatus(texte) sert au bouton de test.
+  function say(lang, phrases, onStatus) {
+    const report = text => onStatus && onStatus(text);
+    if (!T[lang]) return report('Les annonces sont désactivées : choisis Anglais ou Français.');
+    if (!synth) return report('Cet appareil ne propose pas de synthèse vocale.');
+    // Sur iPhone / iPad, laisse le son passer même en mode silencieux (quand Safari le permet).
+    try { if (root.navigator.audioSession) root.navigator.audioSession.type = 'playback'; } catch { /* ignoré */ }
+    if (synth.speaking || synth.pending) synth.cancel();
+    let started = false;
+    pending = phrases.map(text => {
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = locale;
-      if (voice) u.voice = voice;
-      if (text.endsWith('!')) u.pitch = 1.1;
+      u.lang = T[lang].locale;
+      u.onstart = () => { started = true; report('La voix est lancée. Rien entendu ? Monte le volume et désactive le mode silencieux.'); };
+      u.onerror = e => { if (!['canceled', 'interrupted'].includes(e.error)) report(`La voix a échoué (${e.error}).`); };
       synth.speak(u);
-    }
+      return u;
+    });
+    synth.resume();
+    if (onStatus) setTimeout(() => { if (!started) report('La voix n’a pas démarré. Ferme complètement l’application, rouvre-la et réessaie.'); }, 4000);
   }
 
   root.Voice = { T, say, stop: () => synth && synth.cancel() };

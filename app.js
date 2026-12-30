@@ -91,9 +91,9 @@ function renderHome() {
   $('players').replaceChildren(...settings.players.map((p, i) => el('div', { className: 'playerRow' },
     el('span', {}, `${i + 1}. ${p.name}`, el('small', { textContent: p.guest ? 'invité' : '' })),
     el('button', { textContent: '✕', onclick: () => { settings.players.splice(i, 1); save(); renderHome(); } }))));
-  $('playersHelp').hidden = settings.players.length >= 2;
+  $('playersHelp').hidden = settings.players.length >= 1;
   $('swap').hidden = settings.players.length < 2;
-  $('start').disabled = settings.players.length < 2;
+  $('start').disabled = !settings.players.length;
   segment('legs', [1, 2, 3, 4, 5, 6, 7], 'legs');
   segment('sets', [1, 2, 3, 4, 5], 'sets');
   $('optCheckout').checked = settings.checkout;
@@ -113,10 +113,11 @@ $('swap').onclick = () => { settings.players.push(settings.players.shift()); sav
 $('optCheckout').onchange = e => { settings.checkout = e.target.checked; save(); };
 $('optTwoClear').onchange = e => { settings.twoClear = e.target.checked; save(); };
 $('optVoice').onchange = e => { settings.voice = e.target.value; save(); };
-$('testVoice').onclick = () => Voice.say(settings.voice, [Voice.T[settings.voice]?.score(180)].filter(Boolean));
+$('testVoice').onclick = () => Voice.say(settings.voice, [Voice.T[settings.voice]?.score(180)].filter(Boolean),
+  text => { $('voiceStatus').textContent = text; });
 
 $('start').onclick = async () => {
-  if (settings.players.length < 2) return;
+  if (!settings.players.length) return;
   if (match && !await ask('Abandonner le match en cours ?', 'Abandonner')) return;
   match = {
     id: Date.now(), visits: [], darts: [],
@@ -167,7 +168,7 @@ function renderGame() {
       textContent: match.darts[i] ? Rules.label(match.darts[i]) : '–',
       disabled: !match.darts[i],
       title: 'Toucher pour retirer',
-      onclick: () => { match.darts.splice(i, 1); persist(); renderGame(); }
+      onclick: () => { match.darts.splice(i, 1); taps.splice(i, 1); persist(); renderGame(); }
     })),
     el('div', { className: 'total' + (turn.bust ? ' bust' : ''), textContent: turn.bust ? 'BUST' : turn.scored })
   );
@@ -215,40 +216,43 @@ function buildBoard() {
   const step = Math.PI / 10;
   ORDER.forEach((n, i) => {
     const a = i * step - step / 2, dark = i % 2 === 0;
-    [[20, 50, 1], [50, 68, 3], [68, 80, 1], [80, 99, 2]].forEach(([r1, r2, m]) => {
+    [[20, 44, 1], [44, 60, 3], [60, 83, 1], [83, 100, 2]].forEach(([r1, r2, m]) => {
       const fill = m === 1 ? (dark ? '#16181b' : '#e9dfc4') : (dark ? '#d93a3a' : '#1f9d55');
       svg('path', { d: sector(r1, r2, a, a + step), fill, 'data-n': n, 'data-m': m });
     });
-    svg('text', { x: 107 * Math.sin(i * step), y: -107 * Math.cos(i * step), 'text-anchor': 'middle', 'dominant-baseline': 'central' }).textContent = n;
+    svg('text', { x: 107.5 * Math.sin(i * step), y: -107.5 * Math.cos(i * step), 'text-anchor': 'middle', 'dominant-baseline': 'central' }).textContent = n;
   });
   svg('circle', { r: 20, fill: '#1f9d55', 'data-n': 25, 'data-m': 1 });
   svg('circle', { r: 9, fill: '#d93a3a', 'data-n': 25, 'data-m': 2 });
   svg('g', { id: 'markers' });
 }
+// Allume les cases touchées pendant la volée.
 function drawMarkers() {
   const g = $('board').querySelector('#markers');
   taps.length = Math.min(taps.length, match.darts.length);
   g.replaceChildren();
-  taps.forEach(t => t && svg('circle', { class: 'marker', cx: t.x, cy: t.y, r: 2.6 }, g));
+  match.darts.forEach((d, i) => {
+    const cell = taps[i] || (d.m && $('board').querySelector(`[data-n="${d.n}"][data-m="${d.m}"]`));
+    if (!cell || !d.m) return;
+    const copy = cell.cloneNode();
+    copy.removeAttribute('data-n');
+    copy.setAttribute('class', 'hit');
+    g.append(copy);
+  });
 }
 
-function addDart(dart, point) {
+function addDart(dart, cell) {
   const s = state();
   if (Rules.evaluate(s.scores[s.current], match.darts).done) return;
   taps.length = match.darts.length;
-  taps.push(point);
+  taps.push(cell);
   match.darts.push(dart);
   persist();
   renderGame();
 }
 $('board').addEventListener('pointerdown', e => {
-  const target = e.target.closest('[data-n]');
-  if (!target) return;
-  const m = $('board').getScreenCTM().inverse();
-  const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(m);
-  target.classList.add('flash');
-  setTimeout(() => target.classList.remove('flash'), 150);
-  addDart({ n: +target.dataset.n, m: +target.dataset.m }, point);
+  const cell = e.target.closest('[data-n]');
+  if (cell) addDart({ n: +cell.dataset.n, m: +cell.dataset.m }, cell);
 });
 $('miss').onclick = () => addDart({ n: 0, m: 0 }, null);
 
@@ -285,7 +289,7 @@ $('validate').onclick = async () => {
 
   if (!e.leg) return;
   const what = e.match ? 'le match' : e.set ? 'le set' : 'la manche';
-  const ok = await ask(`🎯 ${names[e.player]} remporte ${what} !`, e.match ? 'Terminer' : 'Continuer', 'Corriger');
+  const ok = await ask(names.length === 1 ? `🎯 ${names[0]} termine ${what} !` : `🎯 ${names[e.player]} remporte ${what} !`, e.match ? 'Terminer' : 'Continuer', 'Corriger');
   if (!ok) return $('undo').onclick();
   if (e.match) finishMatch(s);
 };
@@ -298,7 +302,7 @@ function finishMatch(s) {
     .filter((_, i) => !guests[i]);
   const id = match.id;
   if (players.length && !data.history.some(m => m.id === id)) {
-    data.history.push({ id, date: new Date().toISOString(), legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
+    data.history.push({ id, date: new Date().toISOString(), solo: match.config.players.length === 1, legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
     saveData();
   }
   match = null;
@@ -343,8 +347,10 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
   const sum = k => rows.reduce((a, r) => a + r[k], 0);
   const max = k => Math.max(0, ...rows.map(r => r[k]));
   const bestLegs = rows.map(r => r.bestLeg).filter(Boolean);
+  const versus = chosen.filter(m => !m.solo).map(m => m.players.find(p => p.name === player));
   const cards = [
-    ['Matchs gagnés', `${rows.filter(r => r.won).length} / ${rows.length}`],
+    ['Matchs gagnés', `${versus.filter(r => r.won).length} / ${versus.length}`],
+    ['Parties en solo', chosen.length - versus.length],
     ['Manches gagnées', sum('legsWon')],
     ['Moyenne (3 fléch.)', average({ points: sum('points'), darts: sum('darts') })],
     ['Moyenne 9 premières', average({ points: sum('first9Points'), darts: sum('first9Darts') })],

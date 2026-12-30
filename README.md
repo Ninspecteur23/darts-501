@@ -3,7 +3,7 @@
 Compteur de points pour le 501 (règles PDC), pour iPhone et iPad.
 
 ## Fonctions
-- 2 à 4 joueurs, manches et sets gagnants, finish sur un double
+- Solo ou 2 à 4 joueurs, manches et sets gagnants, finish sur un double
 - Saisie en touchant la cible, correction, validation de la volée
 - Propositions de finish (option), annonces vocales en anglais ou en français
 - Profils permanents et invités (non enregistrés), statistiques et face-à-face
