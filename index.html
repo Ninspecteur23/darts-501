@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Fléchettes 501</title>
+<meta name="theme-color" content="#0f1216">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="501">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<section id="home" class="screen">
+  <h1>Fléchettes <span>501</span></h1>
+  <button id="resume" class="primary" hidden>Reprendre le match en cours</button>
+
+  <div class="card">
+    <h2>Joueurs <small>le premier commence</small></h2>
+    <div id="players"></div>
+    <button id="addPlayer" class="ghost">+ Ajouter un joueur</button>
+    <datalist id="profiles"></datalist>
+  </div>
+
+  <div class="card">
+    <h2>Manches gagnantes par set</h2>
+    <div class="seg" id="legs"></div>
+    <h2>Sets gagnants</h2>
+    <div class="seg" id="sets"></div>
+  </div>
+
+  <div class="card">
+    <label class="row">Proposer les finishs <input type="checkbox" id="optCheckout"></label>
+    <label class="row" id="twoClearRow">Dernier set : 2 manches d’écart <input type="checkbox" id="optTwoClear"></label>
+    <label class="row">Annonces vocales
+      <select id="optVoice">
+        <option value="en">Anglais</option>
+        <option value="fr">Français</option>
+        <option value="off">Désactivées</option>
+      </select>
+    </label>
+    <button id="testVoice" class="ghost">Tester la voix</button>
+  </div>
+
+  <button id="start" class="primary">Game on!</button>
+  <button id="openStats" class="ghost">Statistiques et profils</button>
+</section>
+
+<section id="game" class="screen" hidden>
+  <header>
+    <button id="quit" class="ghost small">‹ Menu</button>
+    <div id="matchInfo"></div>
+    <button id="mute" class="ghost small" aria-label="Son"></button>
+  </header>
+  <div id="boardZone"><svg id="board" viewBox="-115 -115 230 230" role="img" aria-label="Cible"></svg></div>
+  <div id="panel">
+    <div id="turn"></div>
+    <div id="darts"></div>
+    <div id="hint"></div>
+    <div id="actions">
+      <button id="undo">Corriger</button>
+      <button id="miss">Raté</button>
+      <button id="validate" class="primary">Valider</button>
+    </div>
+    <div id="scores"></div>
+  </div>
+</section>
+
+<section id="statsScreen" class="screen" hidden>
+  <header><button id="back" class="ghost small">‹ Menu</button><h2>Statistiques</h2><span></span></header>
+  <div class="card">
+    <label class="row">Profil <select id="statPlayer"></select></label>
+    <label class="row">Période <select id="statPeriod"></select></label>
+  </div>
+  <div id="statBody"></div>
+  <div class="card">
+    <h2>Sauvegarde</h2>
+    <p class="note">Les profils et les stats sont enregistrés sur cet appareil uniquement.</p>
+    <button id="export" class="ghost">Exporter</button>
+    <button id="import" class="ghost">Importer</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <button id="deleteProfile" class="ghost danger">Supprimer ce profil</button>
+  </div>
+</section>
+
+<dialog id="dialog"><p id="dialogText"></p><form method="dialog"><button value="no" id="dialogNo">Annuler</button><button value="yes" class="primary" id="dialogYes">OK</button></form></dialog>
+
+<script src="rules.js"></script>
+<script src="voice.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
