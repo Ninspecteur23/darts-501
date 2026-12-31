@@ -70,6 +70,11 @@ header { display:flex; justify-content:space-between; align-items:center; gap:8p
 
 .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; margin-bottom:12px; }
 .stat { background:var(--card); border-radius:14px; padding:12px; } .stat b { display:block; font-size:28px; } .stat span { color:var(--mute); font-size:13px; }
+.spaced { margin-top:14px; } .seg button { min-width:0; }
+#summary { max-width:640px; margin:0 auto; text-align:center; } #summary .primary { width:100%; font-size:22px; padding:16px; } #summary .ghost { width:100%; margin-top:8px; }
+#sumTable { width:100%; border-collapse:collapse; table-layout:fixed; } #sumTable th, #sumTable td { padding:7px 2px; border-bottom:1px solid var(--line); overflow:hidden; text-overflow:ellipsis; }
+#sumTable tr > :first-child { width:38%; text-align:left; color:var(--mute); font-weight:400; } #sumTable .win { color:var(--gold); }
+#choiceButtons { display:flex; flex-direction:column; gap:8px; }
 .version { text-align:center; margin-top:10px; }
 .note { color:var(--mute); font-size:14px; margin-bottom:6px; }
 dialog { margin:auto; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:18px; padding:20px; width:min(90vw,420px); }

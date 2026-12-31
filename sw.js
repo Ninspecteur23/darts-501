@@ -1,6 +1,6 @@
 // Réseau d'abord (mises à jour immédiates), cache si hors ligne.
-const CACHE = 'f501-v7';
-const FILES = ['./', 'index.html', 'style.css', 'rules.js', 'voice.js', 'sync.js', 'app.js', 'manifest.webmanifest',
+const CACHE = 'f501-v8';
+const FILES = ['./', 'index.html', 'style.css', 'rules.js', 'names.js', 'voice.js', 'sync.js', 'app.js', 'manifest.webmanifest',
   'audio/voice-en.json', 'audio/voice-en.bin', 'audio/voice-fr.json', 'audio/voice-fr.bin',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));

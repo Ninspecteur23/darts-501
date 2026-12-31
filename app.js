@@ -10,7 +10,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('f501.' + k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } }
 };
 
-const settings = Object.assign({ legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', players: [] }, store.get('settings', {}));
+const settings = Object.assign({ first: 'list', legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', players: [] }, store.get('settings', {}));
 // data : { people: profils, history: matchs terminés }, partagé entre appareils
 let data = store.get('data', null);
 if (!data) {   // reprise des données de la première version
@@ -95,7 +95,12 @@ function renderHome() {
     el('span', {}, `${i + 1}. ${p.name}`, el('small', { textContent: p.guest ? 'invité' : '' })),
     el('button', { textContent: '✕', onclick: () => { settings.players.splice(i, 1); save(); renderHome(); } }))));
   $('playersHelp').hidden = settings.players.length >= 1;
-  $('swap').hidden = settings.players.length < 2;
+  $('firstBlock').hidden = settings.players.length < 2;
+  $('swap').hidden = settings.first !== 'list';
+  $('first').replaceChildren(...[['list', 'Ordre'], ['random', 'Au sort'], ['bull', 'Au bull']].map(([value, label]) => el('button', {
+    textContent: label, className: settings.first === value ? 'on' : '',
+    onclick: () => { settings.first = value; save(); renderHome(); }
+  })));
   $('start').disabled = !settings.players.length;
   segment('legs', [1, 2, 3, 4, 5, 6, 7], 'legs');
   segment('sets', [1, 2, 3, 4, 5], 'sets');
@@ -119,20 +124,51 @@ $('optVoice').onchange = e => { settings.voice = e.target.value; save(); Voice.l
 $('testVoice').onclick = () => Voice.say(settings.voice, ['180'], text => { $('voiceStatus').textContent = text; });
 document.addEventListener('pointerdown', () => Voice.unlock());
 
-$('start').onclick = async () => {
-  if (!settings.players.length) return;
-  if (match && !await ask('Abandonner le match en cours ?', 'Abandonner')) return;
+// Fenêtre à plusieurs boutons ; renvoie l'index choisi, ou -1.
+function choose(text, labels) {
+  const d = $('choice');
+  $('choiceText').textContent = text;
+  d.returnValue = '';
+  $('choiceButtons').replaceChildren(
+    ...labels.map((label, i) => el('button', { textContent: label, onclick: () => d.close(String(i)) })),
+    el('button', { className: 'ghost', textContent: 'Annuler', onclick: () => d.close('') }));
+  d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === '' ? -1 : +d.returnValue), { once: true }));
+}
+
+// Désigne le premier lanceur et fait tourner la liste pour le placer en tête.
+async function order(players) {
+  if (players.length < 2 || settings.first === 'list') return players;
+  let i;
+  if (settings.first === 'random') {
+    i = Math.floor(Math.random() * players.length);
+    if (!await ask(`🎲 Tirage au sort\n${players[i].name} commence !`, 'C’est parti')) return null;
+  } else {
+    i = await choose('Chacun lance au bull.\nQui est le plus proche ?', players.map(p => p.name));
+    if (i < 0) return null;
+  }
+  return [...players.slice(i), ...players.slice(0, i)];
+}
+
+function startMatch(players, rules) {
   match = {
     id: Date.now(), visits: [], darts: [],
-    config: {
-      players: settings.players.map(p => p.name), guests: settings.players.map(p => p.guest),
-      legsToWin: settings.legs, setsToWin: settings.sets, twoClear: settings.twoClear
-    }
+    config: { players: players.map(p => p.name), guests: players.map(p => p.guest), ...rules }
   };
+  taps = [];
   persist();
   openGame();
   announceGameOn();
+}
+
+$('start').onclick = async () => {
+  if (!settings.players.length) return;
+  Voice.unlock();
+  if (match && !await ask('Abandonner le match en cours ?', 'Abandonner')) return;
+  const players = await order(settings.players);
+  if (players) startMatch(players, { legsToWin: settings.legs, setsToWin: settings.sets, twoClear: settings.twoClear });
 };
+
 $('resume').onclick = () => openGame();
 
 // ---------- Jeu ----------
@@ -152,7 +188,8 @@ function openGame() {
 
 // Annonces de début de manche : « second set, first leg, game on ».
 const gameOn = s => [match.config.setsToWin > 1 ? `set_${s.setIndex + 1}` : null, `start_${s.legIndex + 1}`].filter(Boolean);
-const announceGameOn = () => Voice.say(settings.voice, gameOn(state()));
+const nameKey = i => `name:${match.config.players[i]}`;
+const announceGameOn = () => { const s = state(); Voice.say(settings.voice, [...gameOn(s), nameKey(s.current)]); };
 
 const average = st => st.darts ? (st.points * 3 / st.darts).toFixed(2) : '–';
 
@@ -279,11 +316,12 @@ $('validate').onclick = async () => {
   const phrases = [];
   if (e.leg) {
     phrases.push(e.match ? 'shot_match' : e.set ? `shot_set_${e.setIndex + 1}` : `shot_leg_${e.legIndex + 1}`);
-    if (!e.match) phrases.push(...gameOn(s));
+    phrases.push(nameKey(e.player));
+    if (!e.match) phrases.push(...gameOn(s), nameKey(s.current));
   } else {
     phrases.push(String(e.scored));
     const left = s.scores[s.current];
-    if (Rules.checkout(left, 3)) phrases.push('require', String(left));
+    if (Rules.checkout(left, 3)) phrases.push(nameKey(s.current), 'require', String(left));
   }
   Voice.say(settings.voice, phrases);
 
@@ -294,24 +332,66 @@ $('validate').onclick = async () => {
   if (e.match) finishMatch(s);
 };
 
+let finished = null;   // dernier match, pour le résumé et la revanche
+
 function finishMatch(s, unfinished = false) {
+  const { players: names, guests = [], ...rules } = match.config;
   // Les invités ne sont pas enregistrés.
-  const guests = match.config.guests || [];
-  const players = match.config.players
-    .map((name, i) => ({ name, won: s.winner === i, ...s.stats[i] }))
-    .filter((_, i) => !guests[i]);
+  const players = names.map((name, i) => ({ name, won: s.winner === i, ...s.stats[i] })).filter((_, i) => !guests[i]);
   const id = match.id;
   if (players.length && !data.history.some(m => m.id === id)) {
-    data.history.push({ id, date: new Date().toISOString(), solo: match.config.players.length === 1, unfinished, legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
+    data.history.push({
+      id, date: new Date().toISOString(), solo: names.length === 1, unfinished,
+      legsToWin: rules.legsToWin, setsToWin: rules.setsToWin, players
+    });
     saveData();
   }
+  finished = { players: names.map((name, i) => ({ name, guest: !!guests[i] })), rules, result: s, unfinished };
   match = null;
   persist();
   syncNow();
-  if (!players.length) return renderHome();
-  show('statsScreen');
-  renderStats((players.find(p => p.won) || players[0]).name, 'last');
+  renderSummary();
 }
+
+function renderSummary() {
+  const { players, rules, result: s, unfinished } = finished, solo = players.length === 1;
+  show('summary');
+  $('sumTitle').textContent = unfinished ? 'Partie interrompue' : solo ? '🎯 Terminé !' : `🏆 ${players[s.winner].name}`;
+  const multi = rules.setsToWin > 1;
+  $('sumScore').textContent = solo ? '' : `${multi ? 'Sets' : 'Manches'} : ${players.map((p, i) => `${p.name} ${multi ? s.stats[i].setsWon : s.stats[i].legsWon}`).join(' · ')}`;
+  const rows = [
+    ['Moyenne', st => average(st)],
+    ['9 premières', st => average({ points: st.first9Points, darts: st.first9Darts })],
+    ['Manches', st => st.legsWon],
+    ['180', st => st.c180],
+    ['140 à 179', st => st.c140],
+    ['100 à 139', st => st.c100],
+    ['Meilleur finish', st => st.bestCheckout || '–'],
+    ['Meilleure manche', st => st.bestLeg ? `${st.bestLeg} fl.` : '–'],
+    ['Doubles', st => st.doubleDarts ? `${Math.round(100 * st.checkouts / st.doubleDarts)} %` : '–']
+  ];
+  const row = (tag, label, cells) => el('tr', {}, el('th', { textContent: label }),
+    ...cells.map((c, i) => el(tag, { textContent: c, className: !solo && s.winner === i ? 'win' : '' })));
+  $('sumTable').replaceChildren(
+    row('th', '', players.map(p => p.name)),
+    ...rows.map(([label, value]) => row('td', label, s.stats.map(value))));
+  $('sumNote').textContent = players.some(p => p.guest) ? 'Les statistiques des invités ne sont pas gardées.' : '';
+  $('rematch').textContent = solo ? 'Rejouer' : 'Revanche';
+}
+
+// Mêmes joueurs, mêmes réglages. Avec « Ordre », c'est au suivant de commencer.
+$('rematch').onclick = async () => {
+  Voice.unlock();
+  const { players, rules } = finished;
+  const next = settings.first === 'list' ? [...players.slice(1), players[0]] : await order(players);
+  if (next) startMatch(next, rules);
+};
+$('sumMenu').onclick = () => { Voice.stop(); renderHome(); };
+$('sumStats').onclick = () => {
+  Voice.stop();
+  const p = finished.players.find(p => !p.guest);
+  renderStats(p?.name, 'last');
+};
 
 // Arrête la partie avant la fin : seules les volées validées comptent.
 $('end').onclick = async () => {
@@ -345,6 +425,7 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
   if (!names.includes(player)) player = names[0];
   $('statPlayer').replaceChildren(...names.map(n => el('option', { value: n, textContent: n })));
   $('statPlayer').value = player || '';
+  renderName();
 
   const mine = data.history.filter(m => m.players.some(p => p.name === player));
   const months = [...new Set(mine.map(m => monthKey(m.date)))].sort().reverse();
@@ -392,7 +473,7 @@ $('update').onclick = async () => {
   try { await fetch('sw.js', { cache: 'reload' }); } catch { return ask('Pas de connexion internet.', 'OK', null); }
   for (const r of await navigator.serviceWorker?.getRegistrations() || []) await r.unregister();
   for (const k of await window.caches?.keys() || []) await caches.delete(k);
-  await Promise.all(['./', 'index.html', 'style.css', 'rules.js', 'voice.js', 'sync.js', 'app.js'].map(f => fetch(f, { cache: 'reload' })));
+  await Promise.all(['./', 'index.html', 'style.css', 'rules.js', 'names.js', 'voice.js', 'sync.js', 'app.js'].map(f => fetch(f, { cache: 'reload' })));
   location.reload();
 };
 
@@ -427,11 +508,45 @@ $('deleteProfile').onclick = async () => {
   const name = $('statPlayer').value;
   if (!name || !await ask(`Supprimer le profil « ${name} » et ses statistiques ?`, 'Supprimer')) return;
   data.people[Sync.key(name)].removed = Date.now();
+  await Names.remove(name).catch(() => {});
   data = Sync.merge(data, Sync.empty());
   saveData();
   syncNow();
   renderStats('', 'all');
 };
+
+// ---------- Prénoms enregistrés (sur cet appareil) ----------
+let recorder = null;
+async function renderName(message) {
+  const name = $('statPlayer').value;
+  $('nameCard').hidden = !name;
+  if (!name || recorder) return;
+  const has = await Names.get(name).then(Boolean, () => false);
+  if (name !== $('statPlayer').value || recorder) return;
+  $('namePlay').hidden = $('nameDelete').hidden = !has;
+  $('nameRecord').textContent = has ? '🎙 Recommencer' : '🎙 Enregistrer';
+  $('nameStatus').textContent = message || (has ? `Prénom de ${name} enregistré.` : `Aucun enregistrement pour ${name}.`);
+}
+$('nameRecord').onclick = async () => {
+  if (recorder) return recorder.stop?.();
+  const name = $('statPlayer').value;
+  recorder = {};   // évite un double lancement pendant la demande d'accès au micro
+  let message;
+  try {
+    recorder = await Voice.record();
+    $('nameStatus').textContent = `Dis « ${name} » maintenant…`;
+    $('nameRecord').textContent = '⏹ Arrêter';
+    await Names.set(name, await recorder.done);
+    Voice.say(settings.voice === 'off' ? 'en' : settings.voice, [`name:${name}`]);
+  } catch (e) {
+    message = e.message === 'silence' ? 'Rien entendu : recommence plus près du micro.' :
+      e.name === 'NotAllowedError' ? 'Accès au micro refusé. Autorise-le dans les réglages.' : 'L’enregistrement a échoué.';
+  }
+  recorder = null;
+  renderName(message);
+};
+$('namePlay').onclick = () => Voice.say(settings.voice === 'off' ? 'en' : settings.voice, [`name:${$('statPlayer').value}`]);
+$('nameDelete').onclick = async () => { await Names.remove($('statPlayer').value).catch(() => {}); renderName(); };
 
 // ---------- Synchronisation ----------
 let syncing = null, syncAgain = false, syncError = '';

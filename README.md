@@ -6,6 +6,8 @@ Compteur de points pour le 501 (règles PDC), pour iPhone et iPad.
 - Solo ou 2 à 4 joueurs, manches et sets gagnants, finish sur un double
 - Saisie en touchant la cible, correction, validation de la volée
 - Propositions de finish (option), annonces en anglais ou en français avec des voix [ElevenLabs](https://elevenlabs.io), usage personnel non commercial (`tools/make-voice.py`)
+- Revanche, résumé de fin de match, premier lanceur au bull ou tiré au sort
+- Prénoms enregistrés au micro, gardés uniquement sur l’appareil
 - Profils permanents et invités (non enregistrés), statistiques et face-à-face
 - Synchronisation entre appareils par un dépôt GitHub privé
 - Fonctionne hors ligne une fois installée
