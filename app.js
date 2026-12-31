@@ -10,7 +10,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('f501.' + k, JSON.stringify(v)); } catch { /* stockage plein ou bloqué */ } }
 };
 
-const settings = Object.assign({ first: 'list', legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', players: [] }, store.get('settings', {}));
+const settings = Object.assign({ guestVoice: false, first: 'list', legs: 3, sets: 1, checkout: true, twoClear: false, voice: 'en', players: [] }, store.get('settings', {}));
 // data : { people: profils, history: matchs terminés }, partagé entre appareils
 let data = store.get('data', null);
 if (!data) {   // reprise des données de la première version
@@ -107,6 +107,8 @@ function renderHome() {
   $('optCheckout').checked = settings.checkout;
   $('optTwoClear').checked = settings.twoClear;
   $('optVoice').value = settings.voice;
+  $('optGuestVoice').checked = settings.guestVoice;
+  $('testGuest').hidden = !settings.guestVoice;
   $('twoClearRow').hidden = !(settings.players.length === 2 && settings.sets > 1);
 }
 function segment(id, values, key) {
@@ -122,7 +124,12 @@ $('optCheckout').onchange = e => { settings.checkout = e.target.checked; save();
 $('optTwoClear').onchange = e => { settings.twoClear = e.target.checked; save(); };
 $('optVoice').onchange = e => { settings.voice = e.target.value; save(); Voice.load(settings.voice)?.catch(() => {}); };
 $('testVoice').onclick = () => Voice.say(settings.voice, ['180'], text => { $('voiceStatus').textContent = text; });
-document.addEventListener('pointerdown', () => Voice.unlock());
+document.addEventListener('pointerdown', () => { Voice.unlock(); if (settings.guestVoice) Voice.prime(); });
+$('optGuestVoice').onchange = e => { settings.guestVoice = e.target.checked; save(); $('voiceStatus').textContent = ''; renderHome(); };
+$('testGuest').onclick = () => {
+  const guest = settings.players.find(p => p.guest)?.name || 'Camille';
+  Voice.speak(settings.voice === 'fr' ? 'fr' : 'en', guest, text => { $('voiceStatus').textContent = text; });
+};
 
 // Fenêtre à plusieurs boutons ; renvoie l'index choisi, ou -1.
 function choose(text, labels) {
@@ -188,8 +195,10 @@ function openGame() {
 
 // Annonces de début de manche : « second set, first leg, game on ».
 const gameOn = s => [match.config.setsToWin > 1 ? `set_${s.setIndex + 1}` : null, `start_${s.legIndex + 1}`].filter(Boolean);
-const nameKey = i => `name:${match.config.players[i]}`;
-const announceGameOn = () => { const s = state(); Voice.say(settings.voice, [...gameOn(s), nameKey(s.current)]); };
+// Profil : prénom enregistré. Invité : voix de l'appareil, si l'option est activée.
+const nameKey = i => !match.config.guests?.[i] ? `name:${match.config.players[i]}` :
+  settings.guestVoice ? `guest:${match.config.players[i]}` : null;
+const announceGameOn = () => { const s = state(); Voice.say(settings.voice, [...gameOn(s), nameKey(s.current)].filter(Boolean)); };
 
 const average = st => st.darts ? (st.points * 3 / st.darts).toFixed(2) : '–';
 
@@ -323,7 +332,7 @@ $('validate').onclick = async () => {
     const left = s.scores[s.current];
     if (Rules.checkout(left, 3)) phrases.push(nameKey(s.current), 'require', String(left));
   }
-  Voice.say(settings.voice, phrases);
+  Voice.say(settings.voice, phrases.filter(Boolean));
 
   if (!e.leg) return;
   const what = e.match ? 'le match' : e.set ? 'le set' : 'la manche';

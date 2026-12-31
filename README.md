@@ -7,6 +7,7 @@ Compteur de points pour le 501 (règles PDC), pour iPhone et iPad.
 - Saisie en touchant la cible, correction, validation de la volée
 - Propositions de finish (option), annonces en anglais ou en français avec des voix [ElevenLabs](https://elevenlabs.io), usage personnel non commercial (`tools/make-voice.py`)
 - Revanche, résumé de fin de match, premier lanceur au bull ou tiré au sort
+- Option : prénom des invités dit par la synthèse vocale de l’appareil
 - Prénoms enregistrés au micro ou importés, partagés seulement par le dépôt privé
 - Profils permanents et invités (non enregistrés), statistiques et face-à-face
 - Synchronisation entre appareils par un dépôt GitHub privé

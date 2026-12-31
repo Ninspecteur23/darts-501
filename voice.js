@@ -33,8 +33,42 @@
     return new Promise((ok, ko) => ctx.decodeAudioData(voice.bytes.slice(from, from + size), ok, ko));
   }
 
+  // Synthèse vocale de l'appareil, pour les prénoms des invités.
+  const synth = root.speechSynthesis;
+  let utterance = null, primed = false;   // garder une référence : sinon Safari peut abandonner l'annonce
+
+  // Résout quand le prénom est dit (ou au bout de 2,5 s si la voix ne répond pas).
+  function speak(lang, text, onStatus) {
+    const report = message => onStatus && onStatus(message);
+    if (!synth) { report('Cet appareil ne propose pas de synthèse vocale.'); return Promise.resolve(); }
+    session('playback');
+    return new Promise(done => {
+      let started = false;
+      const timer = setTimeout(() => { if (!started) report('La voix de l’appareil n’a pas démarré.'); done(); }, 2500);
+      const end = () => { clearTimeout(timer); done(); };
+      if (synth.speaking || synth.pending) synth.cancel();
+      utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = lang === 'fr' ? 'fr-FR' : 'en-GB';
+      utterance.onstart = () => { started = true; report('La voix est lancée. Rien entendu ? Monte le volume.'); };
+      utterance.onend = end;
+      utterance.onerror = e => { if (!['canceled', 'interrupted'].includes(e.error)) report(`La voix a échoué (${e.error}).`); end(); };
+      synth.speak(utterance);
+      synth.resume();
+    });
+  }
+
+  // iPhone : la première annonce doit partir d'un toucher. On en lance une muette.
+  function prime() {
+    if (primed || !synth || recording) return;
+    primed = true;
+    const u = new SpeechSynthesisUtterance(' ');
+    u.volume = 0;
+    synth.speak(u);
+  }
+
   function stop() {
     turn++;
+    if (synth && (synth.speaking || synth.pending)) synth.cancel();
     for (const s of playing) s.stop();
     playing = [];
   }
@@ -108,21 +142,31 @@
     if (mine !== turn) return;
     // Une annonce absente (20e manche…) est remplacée par sa forme générale : shot_leg, start…
     const one = k => {
+      if (k.startsWith('guest:')) return { guest: k.slice(6) };
       if (k.startsWith('name:')) return nameBuffer(k.slice(5), lang);
       const clip = voice.index[k] || voice.index[k.replace(/_\d+$/, '')];
       return clip ? clipBuffer(voice, clip) : null;
     };
-    let buffers;
-    try { buffers = (await Promise.all(keys.map(one))).filter(Boolean); } catch { return report('La voix n’a pas pu être lue.'); }
+    let parts;
+    try { parts = (await Promise.all(keys.map(one))).filter(Boolean); } catch { return report('La voix n’a pas pu être lue.'); }
     if (mine !== turn) return;
     let at = ctx.currentTime + 0.05;
-    for (const buffer of buffers) {
+    for (const part of parts) {
+      if (part.guest) {
+        // attend la fin des extraits précédents, puis laisse parler l'appareil
+        await new Promise(ok => setTimeout(ok, Math.max(0, at - ctx.currentTime) * 1000));
+        if (mine !== turn) return;
+        await speak(lang, part.guest);
+        if (mine !== turn) return;
+        at = ctx.currentTime + 0.1;
+        continue;
+      }
       const source = ctx.createBufferSource();
-      source.buffer = buffer;
+      source.buffer = part;
       source.connect(ctx.destination);
       source.start(at);
       playing.push(source);
-      at += buffer.duration + 0.15;
+      at += part.duration + 0.15;
     }
     report(ctx.state === 'running' ? 'La voix est lancée. Rien entendu ? Monte le volume.' : 'Le son est bloqué : touche à nouveau le bouton.');
   }
@@ -133,5 +177,5 @@
     try { return !!clean(await decode(bytes)); } catch { return false; }
   }
 
-  root.Voice = { say, stop, load, unlock, record, isSound };
+  root.Voice = { say, stop, load, unlock, record, isSound, speak, prime };
 })(this);
