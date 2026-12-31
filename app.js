@@ -370,6 +370,15 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
     ...cards.map(([label, v]) => el('div', { className: 'stat' }, el('b', { textContent: v }), el('span', { textContent: label })))));
 }
 
+// Recharge la dernière version ; les profils, les stats et la clé sont conservés.
+$('update').onclick = async () => {
+  try { await fetch('sw.js', { cache: 'reload' }); } catch { return ask('Pas de connexion internet.', 'OK', null); }
+  for (const r of await navigator.serviceWorker?.getRegistrations() || []) await r.unregister();
+  for (const k of await window.caches?.keys() || []) await caches.delete(k);
+  await Promise.all(['./', 'index.html', 'style.css', 'rules.js', 'voice.js', 'sync.js', 'app.js'].map(f => fetch(f, { cache: 'reload' })));
+  location.reload();
+};
+
 $('openStats').onclick = () => renderStats();
 $('back').onclick = renderHome;
 $('statPlayer').onchange = () => renderStats();
