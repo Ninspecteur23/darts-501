@@ -35,12 +35,14 @@ function show(id) {
   for (const s of document.querySelectorAll('.screen')) s.hidden = s.id !== id;
 }
 
-function ask(text, yes = 'OK', no = 'Annuler', withInput = false) {
+function ask(text, yes = 'OK', no = 'Annuler', withInput = false, other = '') {
   const d = $('dialog'), input = $('dialogInput');
   $('dialogText').textContent = text;
   $('dialogYes').textContent = yes;
   $('dialogNo').textContent = no || '';
   $('dialogNo').hidden = !no;
+  $('dialogAlt').textContent = other;
+  $('dialogAlt').hidden = !other;
   input.hidden = !withInput;
   input.value = '';
   d.returnValue = '';
@@ -48,6 +50,7 @@ function ask(text, yes = 'OK', no = 'Annuler', withInput = false) {
   if (withInput) input.focus();
   return new Promise(res => d.addEventListener('close', () => {
     const ok = d.returnValue === 'yes';
+    if (other) return res(d.returnValue);   // 'yes', 'alt' ou annulé
     res(withInput ? (ok ? input.value.trim() : '') : ok);
   }, { once: true }));
 }
@@ -112,9 +115,9 @@ const save = () => store.set('settings', settings);
 $('swap').onclick = () => { settings.players.push(settings.players.shift()); save(); renderHome(); };
 $('optCheckout').onchange = e => { settings.checkout = e.target.checked; save(); };
 $('optTwoClear').onchange = e => { settings.twoClear = e.target.checked; save(); };
-$('optVoice').onchange = e => { settings.voice = e.target.value; save(); };
-$('testVoice').onclick = () => Voice.say(settings.voice, [Voice.T[settings.voice]?.score(180)].filter(Boolean),
-  text => { $('voiceStatus').textContent = text; });
+$('optVoice').onchange = e => { settings.voice = e.target.value; save(); Voice.load(settings.voice)?.catch(() => {}); };
+$('testVoice').onclick = () => Voice.say(settings.voice, ['180'], text => { $('voiceStatus').textContent = text; });
+document.addEventListener('pointerdown', () => Voice.unlock());
 
 $('start').onclick = async () => {
   if (!settings.players.length) return;
@@ -147,10 +150,9 @@ function openGame() {
   show('game'); keepAwake(); renderGame();
 }
 
-function announceGameOn() {
-  const s = state(), t = Voice.T[settings.voice];
-  if (t) Voice.say(settings.voice, [t.gameOn(s.setIndex, s.legIndex, match.config.players[s.current], match.config.setsToWin > 1)]);
-}
+// Annonces de début de manche : « second set, first leg, game on ».
+const gameOn = s => [match.config.setsToWin > 1 ? `set_${s.setIndex + 1}` : null, `start_${s.legIndex + 1}`].filter(Boolean);
+const announceGameOn = () => Voice.say(settings.voice, gameOn(state()));
 
 const average = st => st.darts ? (st.points * 3 / st.darts).toFixed(2) : '–';
 
@@ -271,21 +273,19 @@ $('validate').onclick = async () => {
   match.darts = [];
   taps = [];
   persist();
-  const s = state(), e = s.event, t = Voice.T[settings.voice], names = match.config.players;
+  const s = state(), e = s.event, names = match.config.players;
   renderGame();
 
-  if (t) {
-    const phrases = [];
-    if (e.leg) {
-      phrases.push(t.shot(e));
-      if (!e.match) phrases.push(t.gameOn(s.setIndex, s.legIndex, names[s.current], match.config.setsToWin > 1));
-    } else {
-      phrases.push(t.score(e.scored));
-      const left = s.scores[s.current];
-      if (Rules.checkout(left, 3)) phrases.push(t.require(names[s.current], left));
-    }
-    Voice.say(settings.voice, phrases);
+  const phrases = [];
+  if (e.leg) {
+    phrases.push(e.match ? 'shot_match' : e.set ? `shot_set_${e.setIndex + 1}` : `shot_leg_${e.legIndex + 1}`);
+    if (!e.match) phrases.push(...gameOn(s));
+  } else {
+    phrases.push(String(e.scored));
+    const left = s.scores[s.current];
+    if (Rules.checkout(left, 3)) phrases.push('require', String(left));
   }
+  Voice.say(settings.voice, phrases);
 
   if (!e.leg) return;
   const what = e.match ? 'le match' : e.set ? 'le set' : 'la manche';
@@ -294,7 +294,7 @@ $('validate').onclick = async () => {
   if (e.match) finishMatch(s);
 };
 
-function finishMatch(s) {
+function finishMatch(s, unfinished = false) {
   // Les invités ne sont pas enregistrés.
   const guests = match.config.guests || [];
   const players = match.config.players
@@ -302,15 +302,31 @@ function finishMatch(s) {
     .filter((_, i) => !guests[i]);
   const id = match.id;
   if (players.length && !data.history.some(m => m.id === id)) {
-    data.history.push({ id, date: new Date().toISOString(), solo: match.config.players.length === 1, legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
+    data.history.push({ id, date: new Date().toISOString(), solo: match.config.players.length === 1, unfinished, legsToWin: match.config.legsToWin, setsToWin: match.config.setsToWin, players });
     saveData();
   }
   match = null;
   persist();
   syncNow();
   if (!players.length) return renderHome();
+  show('statsScreen');
   renderStats((players.find(p => p.won) || players[0]).name, 'last');
 }
+
+// Arrête la partie avant la fin : seules les volées validées comptent.
+$('end').onclick = async () => {
+  const worthSaving = match.visits.length && (match.config.guests || []).some(g => !g);
+  const choice = worthSaving ?
+    await ask('Terminer la partie ?\nSeules les volées validées comptent.', 'Enregistrer les stats', 'Annuler', false, 'Ne rien enregistrer') :
+    await ask('Terminer la partie ?', 'Terminer') && 'alt';
+  if (choice !== 'yes' && choice !== 'alt') return;
+  Voice.stop();
+  wakeLock?.release();
+  if (choice === 'yes') return finishMatch(state(), true);
+  match = null;
+  persist();
+  renderHome();
+};
 
 $('quit').onclick = () => { Voice.stop(); wakeLock?.release(); renderHome(); };
 $('mute').onclick = () => {
@@ -347,10 +363,11 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
   const sum = k => rows.reduce((a, r) => a + r[k], 0);
   const max = k => Math.max(0, ...rows.map(r => r[k]));
   const bestLegs = rows.map(r => r.bestLeg).filter(Boolean);
-  const versus = chosen.filter(m => !m.solo).map(m => m.players.find(p => p.name === player));
+  const versus = chosen.filter(m => !m.solo && !m.unfinished).map(m => m.players.find(p => p.name === player));
   const cards = [
     ['Matchs gagnés', `${versus.filter(r => r.won).length} / ${versus.length}`],
-    ['Parties en solo', chosen.length - versus.length],
+    ['Parties en solo', chosen.filter(m => m.solo).length],
+    ['Parties interrompues', chosen.filter(m => m.unfinished).length],
     ['Manches gagnées', sum('legsWon')],
     ['Moyenne (3 fléch.)', average({ points: sum('points'), darts: sum('darts') })],
     ['Moyenne 9 premières', average({ points: sum('first9Points'), darts: sum('first9Darts') })],
@@ -363,7 +380,7 @@ function renderStats(player = $('statPlayer').value, period = $('statPeriod').va
   ];
   // Face-à-face avec les autres profils
   for (const other of names.filter(n => n !== player)) {
-    const duels = chosen.map(m => [m.players.find(p => p.name === player), m.players.find(p => p.name === other)]).filter(d => d[1]);
+    const duels = chosen.filter(m => !m.unfinished).map(m => [m.players.find(p => p.name === player), m.players.find(p => p.name === other)]).filter(d => d[1]);
     if (duels.length) cards.push([`Face à ${other}`, `${duels.filter(d => d[0].won).length} – ${duels.filter(d => d[1].won).length}`]);
   }
   $('statBody').replaceChildren(el('div', { className: 'grid' },
@@ -473,6 +490,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) sync
 
 buildBoard();
 saveData();
+Voice.load(settings.voice)?.catch(() => {});
 const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
 if (owner) $('syncRepo').value = `${owner}/darts-501-data`;
 renderSync();

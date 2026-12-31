@@ -51,14 +51,14 @@
   <button id="start" class="primary">Game on!</button>
   <button id="openStats" class="ghost">Statistiques et profils</button>
   <button id="update" class="ghost">Mettre à jour l’application</button>
-  <p class="note version">Version 4</p>
+  <p class="note version">Version 5</p>
 </section>
 
 <section id="game" class="screen" hidden>
   <header>
     <button id="quit" class="ghost small">‹ Menu</button>
     <div id="matchInfo"></div>
-    <button id="mute" class="ghost small" aria-label="Son"></button>
+    <div class="headerEnd"><button id="end" class="ghost small danger">Terminer</button><button id="mute" class="ghost small" aria-label="Son"></button></div>
   </header>
   <div id="boardZone"><svg id="board" viewBox="-115 -115 230 230" role="img" aria-label="Cible"></svg></div>
   <div id="panel">
@@ -104,7 +104,7 @@
   </div>
 </section>
 
-<dialog id="dialog"><p id="dialogText"></p><form method="dialog"><input type="text" id="dialogInput" maxlength="20" autocomplete="off" hidden><button value="yes" class="primary" id="dialogYes">OK</button><button value="no" id="dialogNo">Annuler</button></form></dialog>
+<dialog id="dialog"><p id="dialogText"></p><form method="dialog"><input type="text" id="dialogInput" maxlength="20" autocomplete="off" hidden><button value="yes" class="primary" id="dialogYes">OK</button><button value="alt" id="dialogAlt" hidden></button><button value="no" id="dialogNo">Annuler</button></form></dialog>
 
 <script src="rules.js"></script>
 <script src="voice.js"></script>

@@ -5,7 +5,7 @@ Compteur de points pour le 501 (règles PDC), pour iPhone et iPad.
 ## Fonctions
 - Solo ou 2 à 4 joueurs, manches et sets gagnants, finish sur un double
 - Saisie en touchant la cible, correction, validation de la volée
-- Propositions de finish (option), annonces vocales en anglais ou en français
+- Propositions de finish (option), annonces en anglais ou en français avec une voix de robot (`tools/make-voice.py`)
 - Profils permanents et invités (non enregistrés), statistiques et face-à-face
 - Synchronisation entre appareils par un dépôt GitHub privé
 - Fonctionne hors ligne une fois installée
