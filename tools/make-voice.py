@@ -19,13 +19,13 @@ def phrases(lang):
     p = {str(v): f'{v}!' if v >= 100 else str(v) for v in range(1, 181)}
     p['0'] = 'No score' if en else 'Aucun point'
     p['require'] = 'You require' if en else 'Il te reste'
-    p['shot_match'] = 'Game shot, and the match!' if en else 'Guème chotte ! Et le match !'
+    p['shot_match'] = 'Game shot, and the match!' if en else 'Et le match est gagné !'
     for i in range(N):
         leg, st = (EN[i], EN[i]) if en else (FR[i], 'premier' if i == 0 else FR[i])
-        p[f'shot_leg_{i+1}'] = f'Game shot, and the {leg} leg!' if en else f'Guème chotte ! Et la {leg} manche !'
-        p[f'shot_set_{i+1}'] = f'Game shot, and the {st} set!' if en else f'Guème chotte ! Et le {st} set !'
+        p[f'shot_leg_{i+1}'] = f'Game shot, and the {leg} leg!' if en else f'Et la {leg} manche est remportée !'
+        p[f'shot_set_{i+1}'] = f'Game shot, and the {st} set!' if en else f'Et le {st} set est remporté !'
         p[f'set_{i+1}'] = f'{st} set'
-        p[f'start_{i+1}'] = f'{leg} leg. Game on!' if en else f'{leg} manche. Guème onne !'
+        p[f'start_{i+1}'] = f'{leg} leg. Game on!' if en else f'{leg} manche. C\'est parti !'
     return p
 
 IN_RATE, RATE = 22050, 11025
