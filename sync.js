@@ -60,9 +60,9 @@
     if (!(await res.json()).private) throw new Error('Ce dépôt est public. Choisis un dépôt privé.');
   }
 
-  async function read(cfg) {
-    const res = await api(cfg, '/contents/data.json');
-    if (res.status === 404) return { data: empty(), sha: undefined };
+  async function read(cfg, path, missing) {
+    const res = await api(cfg, `/contents/${path}`);
+    if (res.status === 404) return { data: missing, sha: undefined };
     if (!res.ok) throw new SyncError(res.status);
     const file = await res.json();
     let content = file.content;
@@ -74,22 +74,34 @@
     return { data: JSON.parse(fromBase64(content)), sha: file.sha };
   }
 
-  // Lit le dépôt, fusionne, réécrit si besoin. Recommence si l'autre appareil a écrit entre-temps.
-  async function sync(cfg, local) {
+  // Lit un fichier du dépôt, fusionne, réécrit si besoin. Recommence si l'autre appareil a écrit entre-temps.
+  async function update(cfg, path, missing, combine, normalize, message) {
     for (let attempt = 0; ; attempt++) {
-      const remote = await read(cfg);
-      const merged = merge(remote.data, local);
-      if (JSON.stringify(merged) === JSON.stringify(merge(remote.data, empty()))) return merged;
-      const res = await api(cfg, '/contents/data.json', {
+      const remote = await read(cfg, path, missing);
+      const merged = combine(remote.data);
+      if (JSON.stringify(merged) === JSON.stringify(normalize(remote.data))) return merged;
+      const res = await api(cfg, `/contents/${path}`, {
         method: 'PUT',
-        body: JSON.stringify({ message: 'Mise à jour des statistiques', content: toBase64(JSON.stringify(merged)), sha: remote.sha })
+        body: JSON.stringify({ message, content: toBase64(JSON.stringify(merged)), sha: remote.sha })
       });
       if (res.ok) return merged;
       if (![409, 422].includes(res.status) || attempt >= 3) throw new SyncError(res.status);
     }
   }
 
-  const exported = { merge, names, key, empty, check, sync };
+  const sync = (cfg, local) => update(cfg, 'data.json', empty(), remote => merge(remote, local),
+    remote => merge(remote, empty()), 'Mise à jour des statistiques');
+
+  // Prénoms enregistrés : { clé: { updated, audio (base64) ou null } } ; le plus récent l'emporte.
+  function mergeNames(a, b) {
+    const out = { ...a };
+    for (const [k, v] of Object.entries(b)) if (!out[k] || v.updated > out[k].updated) out[k] = v;
+    return Object.fromEntries(Object.keys(out).sort().map(k => [k, out[k]]));
+  }
+  const syncNames = (cfg, local) => update(cfg, 'names.json', {}, remote => mergeNames(remote, local),
+    remote => mergeNames(remote, {}), 'Mise à jour des prénoms');
+
+  const exported = { merge, names, key, empty, check, sync, mergeNames, syncNames };
   if (typeof module !== 'undefined' && module.exports) module.exports = exported;
   else root.Sync = exported;
 })(this);

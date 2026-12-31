@@ -17,9 +17,26 @@
     return new Promise((ok, ko) => { tx.oncomplete = () => ok(req.result); tx.onerror = tx.onabort = () => ko(tx.error); });
   }
 
+  // Une entrée : { updated, bytes } ; bytes vaut null après une suppression (pour la propager).
+  // Clé « prénom » (micro, toutes langues) ou « prénom|en », « prénom|fr » (fichiers importés).
+  const entry = v => v instanceof ArrayBuffer ? { updated: 1, bytes: v } : v;
+  const read = async k => entry(await run('readonly', s => s.get(k)));
+  const write = (k, v) => run('readwrite', s => s.put(v, k));
+
   root.Names = {
-    get: name => run('readonly', s => s.get(key(name))),
-    set: (name, bytes) => run('readwrite', s => s.put(bytes, key(name))),
-    remove: name => run('readwrite', s => s.delete(key(name)))
+    // L'enregistrement à jouer pour cette langue, ou null.
+    get: async (name, lang) => (await read(`${key(name)}|${lang}`))?.bytes || (await read(key(name)))?.bytes || null,
+    has: async name => (await Promise.all(['', '|en', '|fr'].map(x => read(key(name) + x)))).map(v => !!v?.bytes),
+    set: (name, bytes, lang) => write(key(name) + (lang ? `|${lang}` : ''), { updated: Date.now(), bytes }),
+    remove: async name => {
+      for (const k of ['', '|en', '|fr'].map(x => key(name) + x)) {
+        if ((await read(k))?.bytes) await write(k, { updated: Date.now(), bytes: null });
+      }
+    },
+    all: async () => {
+      const keys = await run('readonly', s => s.getAllKeys());
+      return Object.fromEntries(await Promise.all(keys.map(async k => [k, await read(k)])));
+    },
+    put: write
   };
 })(this);

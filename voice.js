@@ -40,7 +40,7 @@
   }
 
   const session = type => { try { if (root.navigator.audioSession) root.navigator.audioSession.type = type; } catch { /* ignoré */ } };
-  const decode = bytes => new Promise((ok, ko) => ctx.decodeAudioData(bytes.slice(0), ok, ko));
+  const decode = bytes => new Promise((ok, ko) => ctx.decodeAudioData(bytes.slice(0), ok, ko)?.catch(() => {}));
 
   // Retire les silences d'un enregistrement et le met au niveau des autres annonces.
   function clean(buffer) {
@@ -59,9 +59,9 @@
     return out;
   }
 
-  async function nameBuffer(name) {
+  async function nameBuffer(name, lang) {
     try {
-      const bytes = await root.Names.get(name);
+      const bytes = await root.Names.get(name, lang);
       return bytes ? clean(await decode(bytes)) : null;
     } catch { return null; }
   }
@@ -108,7 +108,7 @@
     if (mine !== turn) return;
     // Une annonce absente (20e manche…) est remplacée par sa forme générale : shot_leg, start…
     const one = k => {
-      if (k.startsWith('name:')) return nameBuffer(k.slice(5));
+      if (k.startsWith('name:')) return nameBuffer(k.slice(5), lang);
       const clip = voice.index[k] || voice.index[k.replace(/_\d+$/, '')];
       return clip ? clipBuffer(voice, clip) : null;
     };
@@ -127,5 +127,11 @@
     report(ctx.state === 'running' ? 'La voix est lancée. Rien entendu ? Monte le volume.' : 'Le son est bloqué : touche à nouveau le bouton.');
   }
 
-  root.Voice = { say, stop, load, unlock, record };
+  // Vérifie qu'un fichier importé est bien un son.
+  async function isSound(bytes) {
+    unlock();
+    try { return !!clean(await decode(bytes)); } catch { return false; }
+  }
+
+  root.Voice = { say, stop, load, unlock, record, isSound };
 })(this);

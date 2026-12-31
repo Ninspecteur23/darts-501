@@ -521,11 +521,13 @@ async function renderName(message) {
   const name = $('statPlayer').value;
   $('nameCard').hidden = !name;
   if (!name || recorder) return;
-  const has = await Names.get(name).then(Boolean, () => false);
+  const [mic, en, fr] = await Names.has(name).catch(() => []);
+  const has = mic || en || fr;
+  const detail = [mic && 'micro', en && 'fichier anglais', fr && 'fichier français'].filter(Boolean).join(', ');
   if (name !== $('statPlayer').value || recorder) return;
   $('namePlay').hidden = $('nameDelete').hidden = !has;
   $('nameRecord').textContent = has ? '🎙 Recommencer' : '🎙 Enregistrer';
-  $('nameStatus').textContent = message || (has ? `Prénom de ${name} enregistré.` : `Aucun enregistrement pour ${name}.`);
+  $('nameStatus').textContent = message || (has ? `Prénom de ${name} enregistré (${detail}).` : `Aucun enregistrement pour ${name}.`);
 }
 $('nameRecord').onclick = async () => {
   if (recorder) return recorder.stop?.();
@@ -536,7 +538,10 @@ $('nameRecord').onclick = async () => {
     recorder = await Voice.record();
     $('nameStatus').textContent = `Dis « ${name} » maintenant…`;
     $('nameRecord').textContent = '⏹ Arrêter';
-    await Names.set(name, await recorder.done);
+    const bytes = await recorder.done;
+    await Names.remove(name);   // le micro remplace les fichiers importés
+    await Names.set(name, bytes);
+    syncNow();
     Voice.say(settings.voice === 'off' ? 'en' : settings.voice, [`name:${name}`]);
   } catch (e) {
     message = e.message === 'silence' ? 'Rien entendu : recommence plus près du micro.' :
@@ -545,10 +550,39 @@ $('nameRecord').onclick = async () => {
   recorder = null;
   renderName(message);
 };
+let importLang = 'en';
+for (const [id, lang] of [['nameImportEn', 'en'], ['nameImportFr', 'fr']]) {
+  $(id).onclick = () => { importLang = lang; $('nameFile').click(); };
+}
+$('nameFile').onchange = async e => {
+  const file = e.target.files[0], name = $('statPlayer').value;
+  e.target.value = '';
+  if (!file || !name) return;
+  if (file.size > 500000) return renderName('Fichier trop lourd : il faut un extrait de quelques secondes.');
+  const bytes = await file.arrayBuffer();
+  if (!await Voice.isSound(bytes)) return renderName('Ce fichier n’est pas un son lisible.');
+  await Names.set(name, bytes, importLang);
+  syncNow();
+  Voice.say(importLang, [`name:${name}`]);
+  renderName();
+};
 $('namePlay').onclick = () => Voice.say(settings.voice === 'off' ? 'en' : settings.voice, [`name:${$('statPlayer').value}`]);
-$('nameDelete').onclick = async () => { await Names.remove($('statPlayer').value).catch(() => {}); renderName(); };
+$('nameDelete').onclick = async () => { await Names.remove($('statPlayer').value).catch(() => {}); syncNow(); renderName(); };
 
 // ---------- Synchronisation ----------
+// Les prénoms vont dans un second fichier du dépôt privé.
+async function syncNames(cfg) {
+  const bytesToText = bytes => { let s = ''; for (const b of new Uint8Array(bytes)) s += String.fromCharCode(b); return btoa(s); };
+  const textToBytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0)).buffer;
+  const local = Object.fromEntries(Object.entries(await Names.all()).map(([k, v]) =>
+    [k, { updated: v.updated, audio: v.bytes ? bytesToText(v.bytes) : null }]));
+  const merged = await Sync.syncNames(cfg, local);
+  const now = await Names.all();   // a pu changer pendant l'envoi
+  for (const [k, v] of Object.entries(merged)) {
+    if (!now[k] || v.updated > now[k].updated) await Names.put(k, { updated: v.updated, bytes: v.audio ? textToBytes(v.audio) : null });
+  }
+}
+
 let syncing = null, syncAgain = false, syncError = '';
 
 function renderSync() {
@@ -565,10 +599,11 @@ function syncNow() {
   if (!cloud) return;
   if (syncing) { syncAgain = true; return; }
   const used = cloud;
-  syncing = Sync.sync(used, data).then(merged => {
+  syncing = Sync.sync(used, data).then(async merged => {
     if (cloud !== used) return;
     data = Sync.merge(data, merged);   // garde ce qui a changé pendant la synchro
     saveData();
+    await syncNames(used);
     syncError = '';
     store.set('lastSync', Date.now());
   }).catch(e => {

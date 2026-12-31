@@ -55,7 +55,7 @@
   <button id="start" class="primary">Game on!</button>
   <button id="openStats" class="ghost">Statistiques et profils</button>
   <button id="update" class="ghost">Mettre à jour l’application</button>
-  <p class="note version">Version 8 · Voix : elevenlabs.io</p>
+  <p class="note version">Version 9 · Voix : elevenlabs.io</p>
 </section>
 
 <section id="game" class="screen" hidden>
@@ -97,9 +97,12 @@
   <div id="statBody"></div>
   <div class="card" id="nameCard">
     <h2>Annonce du prénom</h2>
-    <p class="note">Enregistre le prénom avec le micro. Il reste sur cet appareil.</p>
+    <p class="note">Enregistre le prénom au micro, ou importe un fichier audio. Il n’est envoyé que dans ton dépôt privé, si la synchronisation est connectée.</p>
     <p class="note" id="nameStatus"></p>
     <button id="nameRecord" class="ghost">🎙 Enregistrer</button>
+    <button id="nameImportEn" class="ghost">Importer un fichier (anglais)</button>
+    <button id="nameImportFr" class="ghost">Importer un fichier (français)</button>
+    <input type="file" id="nameFile" accept="audio/*" hidden>
     <button id="namePlay" class="ghost">▶ Écouter</button>
     <button id="nameDelete" class="ghost danger">Supprimer l’enregistrement</button>
   </div>

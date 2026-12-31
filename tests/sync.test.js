@@ -21,3 +21,12 @@ test('une suppression ne réapparaît pas, un profil recréé repart de zéro', 
   assert.deepEqual(S.names(back), ['Ana']);
   assert.deepEqual(back.history.map(x => x.id), [30]);
 });
+
+test('prénoms : le plus récent l’emporte, une suppression se propage', () => {
+  const a = { 'ana': { updated: 5, audio: 'AAA' }, 'bo|en': { updated: 1, audio: 'B' } };
+  const b = { 'ana': { updated: 9, audio: null }, 'bo|fr': { updated: 2, audio: 'C' } };
+  const m = S.mergeNames(a, b);
+  assert.deepEqual(Object.keys(m), ['ana', 'bo|en', 'bo|fr']);
+  assert.equal(m.ana.audio, null);
+  assert.deepEqual(S.mergeNames(b, a), m);
+});
