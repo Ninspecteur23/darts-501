@@ -1,4 +1,4 @@
-// Voix de robot enregistrée dans l'application (voir tools/make-voice.py).
+// Annonces enregistrées avec ElevenLabs (voir tools/make-voice.py).
 (function (root) {
   'use strict';
   const Ctx = root.AudioContext || root.webkitAudioContext;
@@ -14,13 +14,6 @@
     if (ctx.state !== 'running') ctx.resume();
   }
 
-  const RATE = 11025;
-  // Table de décodage µ-law
-  const MULAW = Float32Array.from({ length: 256 }, (_, i) => {
-    const u = ~i & 255, t = (((u & 15) << 3) + 132) << ((u & 112) >> 4);
-    return ((u & 128) ? 132 - t : t - 132) / 32768;
-  });
-
   function load(lang) {
     if (lang === 'off') return null;
     loaded[lang] = loaded[lang] || (async () => {
@@ -29,17 +22,15 @@
         if (!r.ok) throw new Error(r.status);
         return r;
       };
-      const [index, bytes] = await Promise.all([get('json').then(r => r.json()), get('ulaw').then(r => r.arrayBuffer())]);
-      return { index, bytes: new Uint8Array(bytes) };
+      const [index, bytes] = await Promise.all([get('json').then(r => r.json()), get('bin').then(r => r.arrayBuffer())]);
+      return { index, bytes };
     })().catch(e => { delete loaded[lang]; throw e; });
     return loaded[lang];
   }
 
-  // Décode un seul extrait : très peu de mémoire.
-  function clipBuffer(voice, [from, length]) {
-    const buffer = ctx.createBuffer(1, length, RATE), out = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) out[i] = MULAW[voice.bytes[from + i]];
-    return buffer;
+  // Décode un seul extrait MP3 : très peu de mémoire.
+  function clipBuffer(voice, [from, size]) {
+    return new Promise((ok, ko) => ctx.decodeAudioData(voice.bytes.slice(from, from + size), ok, ko));
   }
 
   function stop() {
@@ -59,15 +50,19 @@
     let voice;
     try { voice = await load(lang); } catch { return report('La voix n’a pas pu être chargée. Vérifie la connexion.'); }
     if (mine !== turn) return;
+    // Une annonce absente (20e manche…) est remplacée par sa forme générale : shot_leg, start…
+    const clips = keys.map(k => voice.index[k] || voice.index[k.replace(/_\d+$/, '')]).filter(Boolean);
+    let buffers;
+    try { buffers = await Promise.all(clips.map(c => clipBuffer(voice, c))); } catch { return report('La voix n’a pas pu être lue.'); }
+    if (mine !== turn) return;
     let at = ctx.currentTime + 0.05;
-    for (const key of keys) {
-      if (!voice.index[key]) continue;
+    for (const buffer of buffers) {
       const source = ctx.createBufferSource();
-      source.buffer = clipBuffer(voice, voice.index[key]);
+      source.buffer = buffer;
       source.connect(ctx.destination);
       source.start(at);
       playing.push(source);
-      at += source.buffer.duration + 0.15;
+      at += buffer.duration + 0.15;
     }
     report(ctx.state === 'running' ? 'La voix est lancée. Rien entendu ? Monte le volume.' : 'Le son est bloqué : touche à nouveau le bouton.');
   }
